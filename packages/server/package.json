@@ -1,0 +1,36 @@
+{
+  "name": "@project-babel/server",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/main.ts",
+    "start": "tsx src/main.ts",
+    "test": "vitest run",
+    "lint": "eslint src --ext .ts"
+  },
+  "dependencies": {
+    "@project-babel/core": "workspace:*",
+    "@project-babel/storage-sqlite": "workspace:*",
+    "@project-babel/tool-layer": "workspace:*",
+    "@hono/node-server": "^1.13.8",
+    "@hono/trpc-server": "^0.3.4",
+    "hono": "^4.0.0",
+    "@trpc/server": "^11.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.0.0",
+    "vitest": "^1.0.0"
+  }
+}

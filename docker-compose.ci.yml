@@ -1,0 +1,14 @@
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    environment:
+      - NODE_ENV=ci
+      - DATABASE_URL=:memory:
+    command: sh -c "pnpm install && pnpm build && pnpm test && pnpm lint"
+    volumes:
+      - .:/app
+      - /app/node_modules
