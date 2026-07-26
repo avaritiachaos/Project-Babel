@@ -1,14 +1,17 @@
 import { z } from 'zod';
 
 export const RunStatusEnum = z.enum([
-  'created','planning','executing','suspended','completed','failed'
+  'created','executing','suspended','completed','failed'
 ]);
 
 export const RunStepStatusEnum = z.enum([
   'pending','dispatching','executing','tool_calling',
   'step_done','awaiting_confirm','accepted','rejected',
-  'rework','failed','skipped'
+  'rework','failed','skipped','branched'
 ]);
+
+export type RunStatus = z.infer<typeof RunStatusEnum>;
+export type RunStepStatus = z.infer<typeof RunStepStatusEnum>;
 
 export const RunSchema = z.object({
   id:          z.string().uuid(),
@@ -33,7 +36,8 @@ export const RunStepSchema = z.object({
   seq:       z.number().int(),
   input:     z.record(z.unknown()).nullable(),
   output:    z.record(z.unknown()).nullable(),
-  contextPackId: z.string().uuid().nullable(),
+  contextPackId: z.string().nullable(),
+  attempt:   z.number().int().default(1),
   startedAt:    z.coerce.date().nullable(),
   completedAt:  z.coerce.date().nullable(),
 });

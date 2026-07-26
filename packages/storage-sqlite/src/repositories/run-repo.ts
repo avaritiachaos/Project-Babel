@@ -39,6 +39,7 @@ export class RunRepository implements IRunRepository {
     if (patch.input !== undefined) updateData.input = JSON.stringify(patch.input);
     if (patch.output !== undefined) updateData.output = JSON.stringify(patch.output);
     if (patch.contextPackId !== undefined) updateData.contextPackId = patch.contextPackId;
+    if (patch.attempt !== undefined) updateData.attempt = patch.attempt;
     if (patch.startedAt !== undefined) updateData.startedAt = patch.startedAt?.toISOString();
     if (patch.completedAt !== undefined) updateData.completedAt = patch.completedAt?.toISOString();
     
@@ -93,6 +94,7 @@ export class RunRepository implements IRunRepository {
       input: JSON.parse(row.input || 'null'),
       output: JSON.parse(row.output || 'null'),
       contextPackId: row.contextPackId,
+      attempt: row.attempt,
       startedAt: row.startedAt ? new Date(row.startedAt) : null,
       completedAt: row.completedAt ? new Date(row.completedAt) : null,
     };
