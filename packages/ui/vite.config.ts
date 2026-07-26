@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -12,5 +12,11 @@ export default defineConfig({
         changeOrigin: true,
       },
     },
+  },
+  // vitest resolves this local config instead of the repo-root one,
+  // so the test settings must live here too.
+  test: {
+    environment: 'node',
+    passWithNoTests: true,
   },
 });
