@@ -59,15 +59,6 @@ CREATE TABLE artifact_versions (
 CREATE INDEX idx_av_artifact ON artifact_versions(artifact_id);
 CREATE INDEX idx_av_branch ON artifact_versions(branch_id);
 
-CREATE TABLE branches (
-  id               TEXT PRIMARY KEY,
-  run_id           TEXT NOT NULL REFERENCES runs(id),
-  parent_branch_id TEXT, -- NULL = root branch
-  name             TEXT NOT NULL,
-  fork_step_id     TEXT NOT NULL,
-  created_at       TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
 -- ========== RUNS & EXECUTION ==========
 
 CREATE TABLE runs (
@@ -84,6 +75,16 @@ CREATE TABLE runs (
 );
 CREATE INDEX idx_runs_project ON runs(project_id);
 CREATE INDEX idx_runs_status ON runs(status);
+
+CREATE TABLE branches (
+  id               TEXT PRIMARY KEY,
+  run_id           TEXT NOT NULL REFERENCES runs(id),
+  parent_branch_id TEXT, -- NULL = root branch
+  name             TEXT NOT NULL,
+  fork_step_id     TEXT NOT NULL,
+  created_at       TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX idx_branches_run ON branches(run_id);
 
 CREATE TABLE run_steps (
   id              TEXT PRIMARY KEY,

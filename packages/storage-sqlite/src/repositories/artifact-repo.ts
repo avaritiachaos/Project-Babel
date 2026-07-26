@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { Database } from '../db';
 import { artifacts, artifactVersions } from '../schema';
 import { IArtifactRepository } from '@project-babel/core';
@@ -13,24 +13,26 @@ export class ArtifactRepository implements IArtifactRepository {
   }
 
   async createVersion(artifactId: string, version: ArtifactVersion): Promise<void> {
-    this.db.insert(artifactVersions).values({
-      id: version.id,
-      artifactId,
-      version: version.version,
-      content: version.content,
-      metadata: JSON.stringify(version.metadata),
-      roleId: version.roleId,
-      runId: version.runId,
-      stepId: version.stepId,
-      branchId: version.branchId,
-      createdAt: version.createdAt.toISOString(),
-    }).run();
+    // Insert version and move the current-version pointer atomically
+    this.db.transaction((tx) => {
+      tx.insert(artifactVersions).values({
+        id: version.id,
+        artifactId,
+        version: version.version,
+        content: version.content,
+        metadata: JSON.stringify(version.metadata),
+        roleId: version.roleId,
+        runId: version.runId,
+        stepId: version.stepId,
+        branchId: version.branchId,
+        createdAt: version.createdAt.toISOString(),
+      }).run();
 
-    // Update current version pointer
-    this.db.update(artifacts)
-      .set({ currentVersion: version.version })
-      .where(eq(artifacts.id, artifactId))
-      .run();
+      tx.update(artifacts)
+        .set({ currentVersion: version.version })
+        .where(eq(artifacts.id, artifactId))
+        .run();
+    });
   }
 
   async rollbackVersion(artifactId: string, targetVersion: number): Promise<void> {
@@ -44,8 +46,9 @@ export class ArtifactRepository implements IArtifactRepository {
     const results = this.db.select()
       .from(artifactVersions)
       .where(eq(artifactVersions.artifactId, artifactId))
+      .orderBy(asc(artifactVersions.version))
       .all();
-    
+
     return results.map(this.mapToArtifactVersion);
   }
 

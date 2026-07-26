@@ -8,18 +8,8 @@ describe('ProjectRepository', () => {
   let repo: ProjectRepository;
 
   beforeEach(() => {
+    // Real migrations run on open — no handwritten DDL
     db = createDatabase(':memory:');
-    db.sqlite.exec(`
-      CREATE TABLE projects (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        primary_pack_id TEXT NOT NULL,
-        enabled_pack_ids TEXT NOT NULL,
-        config TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
-    `);
     repo = new ProjectRepository(db.db);
   });
 
