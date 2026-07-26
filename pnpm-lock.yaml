@@ -48,6 +48,9 @@ importers:
       '@project-babel/core':
         specifier: workspace:*
         version: link:../core
+      '@project-babel/pack-writing':
+        specifier: workspace:*
+        version: link:../../packs/writing
       '@project-babel/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -60,10 +63,16 @@ importers:
       hono:
         specifier: ^4.0.0
         version: 4.12.18
+      uuid:
+        specifier: ^9.0.1
+        version: 9.0.1
     devDependencies:
       '@types/node':
         specifier: ^22.0.0
         version: 22.19.19
+      '@types/uuid':
+        specifier: ^9.0.0
+        version: 9.0.8
       tsx:
         specifier: ^4.19.0
         version: 4.22.0

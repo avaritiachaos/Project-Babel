@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { Run, RunStep } from '../models';
 import { ILogger } from '../ports';
 import { RunMachine } from './run-machine';
@@ -27,10 +28,11 @@ export class RewindManager {
     // Find target step sequence number
     const targetSeq = targetStep.seq;
 
-    // Reset all steps with seq >= targetSeq
+    // Reset all steps with seq >= targetSeq. Prior outputs stay preserved:
+    // every accepted output was already written to artifact_versions, and
+    // no version row is ever deleted (§6.4).
     const stepsToReset = steps.filter(s => s.seq >= targetSeq);
     for (const step of stepsToReset) {
-      // Preserve old output in artifact_versions (never delete)
       step.status = 'pending';
       step.output = null;
       step.startedAt = null;
@@ -71,11 +73,10 @@ export class RewindManager {
       targetStepId,
     });
 
-    // Create branch ID
-    const branchId = `branch-${Date.now()}`;
-
-    // Tag current artifact versions with this branch
-    // (This would be done by the artifact repository in a real implementation)
+    // Branch IDs are uuids (ArtifactVersionSchema.branchId requires it).
+    // The engine persists the branch row and stamps subsequent artifact
+    // versions with this ID, which is what forks the version history.
+    const branchId = uuidv4();
 
     // Rewind to target step
     const { run: updatedRun, steps: updatedSteps } = await this.rewindToStep(

@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { Database } from '../db';
 import { runs, runSteps } from '../schema';
 import { IRunRepository } from '@project-babel/core';
@@ -12,7 +12,7 @@ export class RunRepository implements IRunRepository {
     return result ? this.mapToRun(result) : null;
   }
 
-  async updateStatus(id: string, status: Run['status'], cursor?: string): Promise<void> {
+  async updateStatus(id: string, status: Run['status'], cursor?: string | null): Promise<void> {
     const updateData: Record<string, unknown> = {
       status,
       updatedAt: new Date().toISOString(),
@@ -24,13 +24,51 @@ export class RunRepository implements IRunRepository {
     this.db.update(runs).set(updateData).where(eq(runs.id, id)).run();
   }
 
+  async updateConfig(id: string, config: Record<string, unknown>): Promise<void> {
+    this.db.update(runs)
+      .set({ config: JSON.stringify(config), updatedAt: new Date().toISOString() })
+      .where(eq(runs.id, id))
+      .run();
+  }
+
   async getSteps(runId: string): Promise<RunStep[]> {
     const results = this.db.select()
       .from(runSteps)
       .where(eq(runSteps.runId, runId))
+      .orderBy(asc(runSteps.seq))
       .all();
-    
+
     return results.map(this.mapToRunStep);
+  }
+
+  async createStep(step: RunStep): Promise<void> {
+    this.db.insert(runSteps).values(this.stepToRow(step)).run();
+  }
+
+  async createSteps(steps: RunStep[]): Promise<void> {
+    if (steps.length === 0) return;
+    this.db.transaction((tx) => {
+      for (const step of steps) {
+        tx.insert(runSteps).values(this.stepToRow(step)).run();
+      }
+    });
+  }
+
+  private stepToRow(step: RunStep) {
+    return {
+      id: step.id,
+      runId: step.runId,
+      stepDefId: step.stepDefId,
+      roleId: step.roleId,
+      status: step.status,
+      seq: step.seq,
+      input: step.input === null ? null : JSON.stringify(step.input),
+      output: step.output === null ? null : JSON.stringify(step.output),
+      contextPackId: step.contextPackId,
+      attempt: step.attempt,
+      startedAt: step.startedAt ? step.startedAt.toISOString() : null,
+      completedAt: step.completedAt ? step.completedAt.toISOString() : null,
+    };
   }
 
   async updateStep(stepId: string, patch: Partial<RunStep>): Promise<void> {

@@ -1,6 +1,7 @@
 export * from './project';
 export * from './source';
 export * from './artifact';
+export * from './branch';
 export * from './role';
 export * from './workflow';
 export * from './run';

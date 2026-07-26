@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { Database } from '../db';
 import { artifacts, artifactVersions } from '../schema';
 import { IArtifactRepository } from '@project-babel/core';
@@ -10,6 +10,24 @@ export class ArtifactRepository implements IArtifactRepository {
   async findById(id: string): Promise<Artifact | null> {
     const result = this.db.select().from(artifacts).where(eq(artifacts.id, id)).get();
     return result ? this.mapToArtifact(result) : null;
+  }
+
+  async create(artifact: Artifact): Promise<void> {
+    this.db.insert(artifacts).values({
+      id: artifact.id,
+      projectId: artifact.projectId,
+      artifactType: artifact.artifactType,
+      currentVersion: artifact.currentVersion,
+      createdAt: artifact.createdAt.toISOString(),
+    }).run();
+  }
+
+  async getVersion(artifactId: string, version: number): Promise<ArtifactVersion | null> {
+    const result = this.db.select()
+      .from(artifactVersions)
+      .where(and(eq(artifactVersions.artifactId, artifactId), eq(artifactVersions.version, version)))
+      .get();
+    return result ? this.mapToArtifactVersion(result) : null;
   }
 
   async createVersion(artifactId: string, version: ArtifactVersion): Promise<void> {

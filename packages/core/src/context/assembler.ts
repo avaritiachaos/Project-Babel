@@ -1,4 +1,5 @@
-import { ContextPack, ContextLayer, ContextLayerSchema, RoleConfig, WorkflowStep } from '../models';
+import { v4 as uuidv4 } from 'uuid';
+import { ContextPack, ContextLayer, RoleConfig, WorkflowStep } from '../models';
 import { ILogger } from '../ports';
 import { createCoreFrameLayers } from './core-frame';
 
@@ -14,7 +15,8 @@ export class ContextAssembler {
       sources?: Array<{ content: string; metadata: Record<string, unknown> }>;
       userMessage?: string;
     },
-    budget: number
+    budget: number,
+    ids?: { runId?: string; stepId?: string }
   ): Promise<ContextPack> {
     this.logger.info('Assembling context', {
       stepId: step.id,
@@ -43,9 +45,9 @@ export class ContextAssembler {
 
     // Create context pack
     const contextPack: ContextPack = {
-      id: `ctx-${Date.now()}`,
-      runId: '', // Will be set by caller
-      stepId: step.id,
+      id: uuidv4(),
+      runId: ids?.runId ?? '',
+      stepId: ids?.stepId ?? step.id,
       roleId: role.id,
       strategy: role.contextStrategy,
       layers: fittedLayers,

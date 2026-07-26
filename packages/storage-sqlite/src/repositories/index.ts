@@ -4,3 +4,6 @@ export * from './run-repo';
 export * from './run-log-repo';
 export * from './context-snapshot-repo';
 export * from './pack-registry-repo';
+export * from './handoff-repo';
+export * from './source-repo';
+export * from './branch-repo';
