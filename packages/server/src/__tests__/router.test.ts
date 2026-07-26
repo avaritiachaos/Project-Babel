@@ -139,5 +139,12 @@ describe('tRPC router integration (M1b acceptance)', () => {
     const hits = await caller.search.text({ projectId: project.id, query: 'lighthouse' });
     expect(hits).toHaveLength(1);
     expect(hits[0].content).toContain('lighthouse');
+
+    // FTS5 operator characters in a raw user query must not raise SQL errors
+    const weird = await caller.search.text({
+      projectId: project.id,
+      query: 'light-house "secret AND (journal',
+    });
+    expect(Array.isArray(weird)).toBe(true);
   });
 });

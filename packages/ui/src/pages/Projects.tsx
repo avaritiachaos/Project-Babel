@@ -8,13 +8,17 @@ export const Projects: React.FC = () => {
   const { projects, loading, error, createProject } = useProjects();
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   const onCreate = async () => {
     if (!name.trim()) return;
     setCreating(true);
+    setCreateError(null);
     try {
       await createProject(name.trim());
       setName('');
+    } catch (err) {
+      setCreateError((err as Error).message);
     } finally {
       setCreating(false);
     }
@@ -41,6 +45,9 @@ export const Projects: React.FC = () => {
               {creating ? 'Creating…' : 'Create'}
             </Button>
           </div>
+          {createError && (
+            <p className="mt-2 text-sm text-destructive">Failed to create project: {createError}</p>
+          )}
         </CardContent>
       </Card>
 

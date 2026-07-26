@@ -29,6 +29,16 @@ export class TextSearchTool implements ITool {
   async execute(params: TextSearchParams): Promise<TextSearchResult[]> {
     const { projectId, query, sourceIds, limit = 20 } = params;
 
+    // FTS5 MATCH has its own query syntax — a raw user string containing
+    // quotes, hyphens, or operators (AND/OR/NEAR) raises a SQL error.
+    // Quote each whitespace-separated term (implicit AND between terms).
+    const ftsQuery = query
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((term) => `"${term.replace(/"/g, '""')}"`)
+      .join(' ');
+    if (ftsQuery.length === 0) return [];
+
     // Build the SQL query
     let sql = `
       SELECT
@@ -44,7 +54,7 @@ export class TextSearchTool implements ITool {
         AND s.project_id = ?
     `;
 
-    const args: unknown[] = [query, projectId];
+    const args: unknown[] = [ftsQuery, projectId];
 
     // Add source filter if provided
     if (sourceIds && sourceIds.length > 0) {

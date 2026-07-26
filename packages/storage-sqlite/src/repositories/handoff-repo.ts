@@ -35,6 +35,7 @@ export class HandoffRepository implements IHandoffRepository {
     const results = this.db.select()
       .from(handoffs)
       .where(eq(handoffs.toStepId, toStepId))
+      .orderBy(asc(handoffs.createdAt))
       .all();
     return results.map((row) => this.mapToHandoff(row));
   }

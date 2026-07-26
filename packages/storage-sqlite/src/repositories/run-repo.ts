@@ -78,8 +78,14 @@ export class RunRepository implements IRunRepository {
     if (patch.output !== undefined) updateData.output = JSON.stringify(patch.output);
     if (patch.contextPackId !== undefined) updateData.contextPackId = patch.contextPackId;
     if (patch.attempt !== undefined) updateData.attempt = patch.attempt;
-    if (patch.startedAt !== undefined) updateData.startedAt = patch.startedAt?.toISOString();
-    if (patch.completedAt !== undefined) updateData.completedAt = patch.completedAt?.toISOString();
+    // Explicit null must clear the column (rewind resets timestamps);
+    // `null?.toISOString()` would yield undefined and drizzle would skip it.
+    if (patch.startedAt !== undefined) {
+      updateData.startedAt = patch.startedAt ? patch.startedAt.toISOString() : null;
+    }
+    if (patch.completedAt !== undefined) {
+      updateData.completedAt = patch.completedAt ? patch.completedAt.toISOString() : null;
+    }
     
     this.db.update(runSteps).set(updateData).where(eq(runSteps.id, stepId)).run();
   }

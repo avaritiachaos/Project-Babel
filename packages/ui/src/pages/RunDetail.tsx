@@ -59,6 +59,8 @@ export const RunDetail: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const runRef = useRef<Run | null>(null);
+
   const refresh = useCallback(async () => {
     if (!id) return;
     try {
@@ -66,6 +68,7 @@ export const RunDetail: React.FC = () => {
         trpc.run.get.query({ runId: id }),
         trpc.run.steps.query({ runId: id }),
       ]);
+      runRef.current = nextRun;
       setRun(nextRun);
       setSteps(nextSteps);
       if (nextRun.projectId) {
@@ -74,6 +77,7 @@ export const RunDetail: React.FC = () => {
       if (logs !== null) {
         setLogs(await trpc.runLog.list.query({ runId: id }));
       }
+      setError(null); // a successful poll clears any stale error banner
     } catch (err) {
       setError((err as Error).message);
     }
@@ -82,7 +86,12 @@ export const RunDetail: React.FC = () => {
 
   useEffect(() => {
     void refresh();
-    timer.current = setInterval(() => void refresh(), 2000);
+    timer.current = setInterval(() => {
+      // Terminal runs don't change on their own — no need to keep polling.
+      const status = runRef.current?.status;
+      if (status === 'completed' || status === 'failed') return;
+      void refresh();
+    }, 2000);
     return () => {
       if (timer.current) clearInterval(timer.current);
     };

@@ -325,13 +325,15 @@ export class RunEngine {
       await this.persistStep(stepRow);
       await this.log(run.id, stepRow.id, role.id, 'dispatch', { stepDefId: stepDef.id, attempt: stepRow.attempt }, null);
 
-      const contextPack = await this.assembleContext(run, pack, stepDef, role, stepRow);
-      stepRow.contextPackId = contextPack.id;
-
-      await this.stepMachine.executeStep(stepRow);
-      await this.persistStep(stepRow);
-
       try {
+        // Context assembly can throw (ContextBudgetExceededError) — it must
+        // fail the step and the run, not strand the step in 'dispatching'.
+        const contextPack = await this.assembleContext(run, pack, stepDef, role, stepRow);
+        stepRow.contextPackId = contextPack.id;
+
+        await this.stepMachine.executeStep(stepRow);
+        await this.persistStep(stepRow);
+
         const startedAt = Date.now();
         await this.log(run.id, stepRow.id, role.id, 'llm_call', { model: this.deps.config.model, totalTokens: contextPack.totalTokens }, null);
 
@@ -565,9 +567,15 @@ export class RunEngine {
 
     // Handoffs: gathered for shared/handoff_only; 'isolated' never sees them
     // (applyContextStrategy drops them again as a second line of defense).
+    // Rework loops produce multiple handoffs from the same source step —
+    // keep only the latest per source so superseded summaries don't pile up.
     if (strategy !== 'isolated' && this.deps.handoffRepo) {
       const handoffs = await this.deps.handoffRepo.findByToStep(stepRow.id);
+      const latestBySource = new Map<string, (typeof handoffs)[number]>();
       for (const handoff of handoffs) {
+        latestBySource.set(handoff.fromStepId, handoff); // sorted by createdAt asc
+      }
+      for (const handoff of latestBySource.values()) {
         candidate.handoffs!.push({
           narrative: handoff.narrative,
           keyFindings: handoff.keyFindings,

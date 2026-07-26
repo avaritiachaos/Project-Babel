@@ -40,7 +40,11 @@ export class RunMachine {
 
   async suspendRun(run: Run): Promise<Run> {
     this.logger.info('Suspending run', { runId: run.id });
-    
+
+    if (run.status !== 'executing') {
+      throw new Error(`Run must be in 'executing' status to suspend, current: ${run.status}`);
+    }
+
     run.status = 'suspended';
     run.updatedAt = new Date();
 
