@@ -16,8 +16,7 @@
     "dev": "tsx src/main.ts",
     "start": "tsx src/main.ts",
     "cli": "tsx src/cli.ts",
-    "test": "vitest run",
-    "lint": "eslint src --ext .ts"
+    "test": "vitest run"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.8",

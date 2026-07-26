@@ -64,6 +64,3 @@ packs/**/src/**/*.d.ts.map
 # Temporary files
 tmp/
 temp/
-
-# Local scratch files
-heart.py

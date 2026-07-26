@@ -8,7 +8,7 @@ Project Babel is a role-oriented agent workspace kernel that enables multi-step,
 
 ## Architecture
 
-The project follows a clean architecture pattern with strict dependency directions:
+The project follows a clean architecture pattern with strict dependency directions (Pack → Tool → Core, never upward; Core is pure and does no I/O — storage is an adapter injected through ports):
 
 ```
 ┌─────────────────────────────────────────────────┐
@@ -16,10 +16,13 @@ The project follows a clean architecture pattern with strict dependency directio
 │  (Writing Pack · Translation Pack · Code Pack …) │
 ├─────────────────────────────────────────────────┤
 │              Tool Layer                          │
-│  (LLM Adapter · File Parser · MCP Bridge · …)   │
+│  (LLM Adapters · Built-in Tools · MCP Bridge …)  │
 ├─────────────────────────────────────────────────┤
-│         Agent Workspace Core                     │
-│  (Orchestrator · Context Engine · Storage · …)   │
+│         Agent Workspace Core (PURE)              │
+│  (RunEngine · FSMs · Context Engine · Registry)  │
+├─────────────────────────────────────────────────┤
+│              Adapters                            │
+│  (storage-sqlite · server (Hono+tRPC) · ui)      │
 └─────────────────────────────────────────────────┘
 ```
 
@@ -60,13 +63,24 @@ pnpm test
 ### Development
 
 ```bash
-# Start development servers
-pnpm dev
-
-# Run specific package dev server
-pnpm --filter @project-babel/ui dev
+# API server (defaults to the mock LLM; port 3000)
 pnpm --filter @project-babel/server dev
+
+# Web UI (vite dev server on 5173, proxies /trpc to the server)
+pnpm --filter @project-babel/ui dev
+
+# Offline end-to-end demo: full mock workflow + rewind + branch, prints the RunLog
+pnpm --filter @project-babel/server cli
 ```
+
+Server environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `BABEL_LLM` | `mock` (`anthropic` if `ANTHROPIC_API_KEY` is set) | LLM adapter |
+| `BABEL_MODEL` | `claude-opus-5` | Model ID for the Anthropic adapter |
+| `BABEL_DB_PATH` | `./babel.db` | SQLite database path |
+| `PORT` | `3000` | Server port |
 
 ## Project Structure
 
@@ -103,6 +117,12 @@ Project-Babel/
 8. **Branch Management** - Parallel exploration of alternatives
 
 ## Milestones
+
+Status: **M1a and M1b are met** (full mock workflow end-to-end via CLI and UI,
+rewind/branch working, RunLog audit complete); M2 is largely met (context
+strategies, budget fitter, handoff generator, Anthropic adapter, FTS5 search —
+file parsers still stubs); M3 partially (workflow + gates + artifact viewer
+work; source upload UI and prompt tuning remain); M4 not started.
 
 ### M1a - Pure Kernel (Week 1)
 - Core models and types

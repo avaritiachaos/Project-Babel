@@ -1,4 +1,8 @@
-import { sqliteTable, text, integer, real } from 'drizzle-orm/sqlite-core';
+// NOTE: migrations/*.sql are the single source of truth for the actual DDL
+// (constraints, indexes, FTS5 virtual tables, triggers). This schema exists
+// for drizzle's query-builder type inference only — do not `drizzle-kit push`
+// from it.
+import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
 
 export const projects = sqliteTable('projects', {

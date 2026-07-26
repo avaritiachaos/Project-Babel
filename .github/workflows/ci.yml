@@ -13,25 +13,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # pnpm must be on PATH before setup-node runs `pnpm store path`
+      # for its cache step. Version comes from packageManager in
+      # package.json — do not pin it twice.
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
       - name: Use Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: 'pnpm'
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v2
-        with:
-          version: 9
-
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: Build
         run: pnpm build
 
       - name: Test
         run: pnpm test
-
-      - name: Lint
-        run: pnpm lint

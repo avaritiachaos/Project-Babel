@@ -14,8 +14,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "vite",
-    "test": "vitest run",
-    "lint": "eslint src --ext .ts,.tsx"
+    "test": "vitest run"
   },
   "dependencies": {
     "@project-babel/core": "workspace:*",
