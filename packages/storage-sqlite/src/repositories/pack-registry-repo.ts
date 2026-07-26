@@ -8,6 +8,7 @@ export class PackRegistryRepository implements IPackRegistryStore {
   constructor(private db: Database) {}
 
   async save(manifest: PackManifest): Promise<void> {
+    // Upsert so re-registration and version upgrades work
     this.db.insert(packRegistry).values({
       packId: manifest.packId,
       name: manifest.name,
@@ -15,6 +16,14 @@ export class PackRegistryRepository implements IPackRegistryStore {
       manifestJson: JSON.stringify(manifest),
       enabled: 1,
       registeredAt: new Date().toISOString(),
+    }).onConflictDoUpdate({
+      target: packRegistry.packId,
+      set: {
+        name: manifest.name,
+        version: manifest.version,
+        manifestJson: JSON.stringify(manifest),
+        registeredAt: new Date().toISOString(),
+      },
     }).run();
   }
 

@@ -36,8 +36,15 @@ export function validateWorkflow(workflow: Workflow): ValidationResult {
             `requires step type confirm|branch|human_input`
           );
         }
-        // Rule 2b: must carry rejection/rework condition
-        if (!edge.condition || !['rejected','rework','rewind_plan'].some(c => edge.condition!.startsWith(c) || edge.condition === c)) {
+        // Rule 2b: must carry a rework-style condition. For human_input steps
+        // the user's submission itself is the rework trigger (Patch 6:
+        // revision_gate submits a revision brief back to the writer), so
+        // 'submitted' is legal there.
+        const isHumanSubmission = step.type === 'human_input' && edge.condition === 'submitted';
+        const hasReworkCondition =
+          !!edge.condition &&
+          ['rejected', 'rework', 'rewind'].some((c) => edge.condition!.startsWith(c));
+        if (!isHumanSubmission && !hasReworkCondition) {
           errors.push(
             `Step "${step.id}": backward edge must have a rejection/rework condition, got "${edge.condition}"`
           );

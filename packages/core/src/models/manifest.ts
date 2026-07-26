@@ -3,7 +3,8 @@ import { RoleConfigSchema } from './role';
 import { WorkflowSchema } from './workflow';
 
 export const ArtifactTypeDefSchema = z.object({
-  id:          z.string().regex(/^[a-z]+\.\w+$/), // enforced namespace
+  // enforced namespace: "<packId>.<typeName>", packId charset matches PackManifestSchema.packId
+  id:          z.string().regex(/^[a-z][a-z0-9_-]*\.\w+$/),
   name:        z.string(),
   contentSchema: z.any(),  // Zod schema for artifact content validation
 });

@@ -1,6 +1,13 @@
 import { PackManifest, PackManifestSchema } from '../models';
 import { IPackRegistryStore } from '../ports';
 import { ILogger } from '../ports';
+import { validateWorkflow } from '../orchestrator/workflow-validator';
+
+/**
+ * Role IDs that workflows may reference without the pack defining them.
+ * '__user__' marks human_input steps executed by the user, not an LLM role.
+ */
+export const RESERVED_ROLE_IDS = ['__user__'];
 
 export class PackRegistry {
   constructor(
@@ -19,21 +26,17 @@ export class PackRegistry {
     }
 
     // 2. Namespace check
-    const namespaceErrors = this.validateNamespace(manifest);
-    if (namespaceErrors.length > 0) {
-      errors.push(...namespaceErrors);
-    }
+    errors.push(...this.validateNamespace(manifest));
 
-    // 3. Collision check
-    const collisionErrors = await this.validateCollisions(manifest);
-    if (collisionErrors.length > 0) {
-      errors.push(...collisionErrors);
-    }
+    // 3. Role reference check
+    errors.push(...this.validateRoleReferences(manifest));
 
-    // 4. Workflow DAG validation
-    const dagErrors = this.validateWorkflows(manifest);
-    if (dagErrors.length > 0) {
-      errors.push(...dagErrors);
+    // 4. Workflow validation — the same strict rules (Patch 3) used everywhere
+    for (const workflow of manifest.workflows) {
+      const validation = validateWorkflow(workflow);
+      if (!validation.valid) {
+        errors.push(...validation.errors.map(e => `Workflow "${workflow.id}": ${e}`));
+      }
     }
 
     if (errors.length > 0) {
@@ -41,9 +44,22 @@ export class PackRegistry {
       return { success: false, errors };
     }
 
-    // Save to registry
+    // Idempotent re-registration / upgrade
+    const existing = await this.store.findByPackId(manifest.packId);
+    if (existing && existing.version === manifest.version) {
+      this.logger.info('Pack already registered at this version', {
+        packId: manifest.packId,
+        version: manifest.version,
+      });
+      return { success: true, errors: [] };
+    }
+
     await this.store.save(manifest);
-    this.logger.info('Pack registered successfully', { packId: manifest.packId });
+    this.logger.info(existing ? 'Pack upgraded' : 'Pack registered successfully', {
+      packId: manifest.packId,
+      version: manifest.version,
+      previousVersion: existing?.version,
+    });
 
     return { success: true, errors: [] };
   }
@@ -89,36 +105,17 @@ export class PackRegistry {
     return errors;
   }
 
-  private async validateCollisions(manifest: PackManifest): Promise<string[]> {
+  /** Every workflow step must reference a role the pack defines (or a reserved role). */
+  private validateRoleReferences(manifest: PackManifest): string[] {
     const errors: string[] = [];
-    
-    // Check if pack already exists
-    const existing = await this.store.findByPackId(manifest.packId);
-    if (existing) {
-      errors.push(`Pack "${manifest.packId}" already exists`);
-    }
+    const roleIds = new Set(manifest.roles.map(r => r.id));
 
-    return errors;
-  }
-
-  private validateWorkflows(manifest: PackManifest): string[] {
-    const errors: string[] = [];
-    
     for (const workflow of manifest.workflows) {
-      // Basic DAG validation
-      const stepIds = new Set(workflow.steps.map(s => s.id));
-      
-      // Check entry step exists
-      if (!stepIds.has(workflow.entryStepId)) {
-        errors.push(`Workflow "${workflow.id}": entry step "${workflow.entryStepId}" not found`);
-      }
-
-      // Check all step references
       for (const step of workflow.steps) {
-        for (const edge of step.next) {
-          if (edge.targetStepId && !stepIds.has(edge.targetStepId)) {
-            errors.push(`Workflow "${workflow.id}", step "${step.id}": target step "${edge.targetStepId}" not found`);
-          }
+        if (!roleIds.has(step.roleId) && !RESERVED_ROLE_IDS.includes(step.roleId)) {
+          errors.push(
+            `Workflow "${workflow.id}", step "${step.id}": role "${step.roleId}" is not defined in this pack`
+          );
         }
       }
     }
