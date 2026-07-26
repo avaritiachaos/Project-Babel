@@ -1,17 +1,33 @@
 import { ContextLayer } from '../models';
 import { ILogger } from '../ports';
+import { estimateTokens } from './tokens';
+
+export class ContextBudgetExceededError extends Error {
+  constructor(layerType: string) {
+    super(`Context budget exceeded by must-include layer: ${layerType}`);
+    this.name = 'ContextBudgetExceededError';
+  }
+}
+
+/** A layer that may never be trimmed: Core Frame (mutable=false) or priority 0. */
+function isMustInclude(layer: ContextLayer): boolean {
+  return layer.mutable === false || layer.priority === 0;
+}
 
 export class BudgetManager {
   constructor(private logger: ILogger) {}
 
+  /**
+   * Patch 7 rule: the effective content budget is the total minus the
+   * immovable parts (Core Frame + user message).
+   */
   calculateBudget(
     maxTokens: number,
     coreFrameTokens: number,
     userMessageTokens: number
   ): number {
-    // Budget = total - core frame - user message
     const budget = maxTokens - coreFrameTokens - userMessageTokens;
-    
+
     if (budget <= 0) {
       this.logger.warn('Insufficient token budget', {
         maxTokens,
@@ -25,11 +41,17 @@ export class BudgetManager {
     return budget;
   }
 
+  /**
+   * Fit layers into the budget by priority. FRAME SUPREMACY: layers with
+   * mutable=false (Core Frame) and priority-0 layers are never trimmed —
+   * if they alone exceed the budget this is a fatal error, not a silent
+   * drop.
+   */
   optimizeLayers(
     layers: ContextLayer[],
     budget: number
   ): { layers: ContextLayer[]; totalTokens: number; trimmed: boolean } {
-    // Sort by priority (0 = must-include, higher = more expendable)
+    // Sort by priority (core frame at -2/-1 first, then 0, then expendable)
     const sorted = [...layers].sort((a, b) => a.priority - b.priority);
 
     let used = 0;
@@ -41,9 +63,8 @@ export class BudgetManager {
         result.push(layer);
         used += layer.tokenCount;
       } else {
-        if (layer.priority === 0) {
-          // Must-include layer - this is a fatal error
-          throw new Error(`Context budget exceeded by must-include layer: ${layer.type}`);
+        if (isMustInclude(layer)) {
+          throw new ContextBudgetExceededError(layer.type);
         }
         // Skip optional layers
         trimmed = true;
@@ -64,7 +85,6 @@ export class BudgetManager {
   }
 
   estimateTokens(text: string): number {
-    // Simple estimation: ~4 characters per token
-    return Math.ceil(text.length / 4);
+    return estimateTokens(text);
   }
 }

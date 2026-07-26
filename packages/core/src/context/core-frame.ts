@@ -1,3 +1,5 @@
+import { estimateTokens } from './tokens';
+
 export const CORE_FRAME_LAYERS = {
   // Layer 0a: Runtime identity & execution boundary
   RUNTIME_INSTRUCTION: {
@@ -40,23 +42,18 @@ export function createCoreFrameLayers(
   return [
     {
       ...CORE_FRAME_LAYERS.RUNTIME_INSTRUCTION,
-      tokenCount: estimateTokenCount(CORE_FRAME_LAYERS.RUNTIME_INSTRUCTION.content),
+      tokenCount: estimateTokens(CORE_FRAME_LAYERS.RUNTIME_INSTRUCTION.content),
       mutable: false,
     },
     {
       ...CORE_FRAME_LAYERS.OUTPUT_CONTRACT(outputSchema),
-      tokenCount: estimateTokenCount(CORE_FRAME_LAYERS.OUTPUT_CONTRACT(outputSchema).content),
+      tokenCount: estimateTokens(CORE_FRAME_LAYERS.OUTPUT_CONTRACT(outputSchema).content),
       mutable: false,
     },
     {
       ...CORE_FRAME_LAYERS.TOOL_PROTOCOL(capabilities),
-      tokenCount: estimateTokenCount(CORE_FRAME_LAYERS.TOOL_PROTOCOL(capabilities).content),
+      tokenCount: estimateTokens(CORE_FRAME_LAYERS.TOOL_PROTOCOL(capabilities).content),
       mutable: false,
     },
   ];
-}
-
-function estimateTokenCount(text: string): number {
-  // Simple estimation: ~4 characters per token
-  return Math.ceil(text.length / 4);
 }

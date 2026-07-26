@@ -1,6 +1,48 @@
-import { ContextStrategyEnum } from '../models';
+import { ContextStrategy, WorkflowStep } from '../models';
 
-export type ContextStrategy = 'shared' | 'handoff_only' | 'isolated';
+export type { ContextStrategy };
+
+export interface CandidateContext {
+  handoffs?: Array<{ narrative: string; keyFindings: string[] }>;
+  artifacts?: Array<{ type: string; content: string }>;
+  sources?: Array<{ content: string; metadata: Record<string, unknown> }>;
+  userMessage?: string;
+}
+
+/**
+ * Behavior of the three context strategies (whitepaper §5.5):
+ *
+ * - shared:       everything gathered is visible (all artifacts + handoffs).
+ * - handoff_only: HandoffSummaries from predecessors, plus only the
+ *                 artifacts/sources the step explicitly maps — no other
+ *                 raw prior-step outputs leak in.
+ * - isolated:     no automatic inheritance at all: no handoffs, only
+ *                 explicitly mapped artifacts/sources.
+ */
+export function applyContextStrategy(
+  strategy: ContextStrategy,
+  context: CandidateContext,
+  inputMappings: WorkflowStep['inputMappings']
+): CandidateContext {
+  if (strategy === 'shared') {
+    return context;
+  }
+
+  const mappedArtifactRefs = new Set(
+    inputMappings.filter((m) => m.source === 'artifact').map((m) => m.ref)
+  );
+  const mapsSources = inputMappings.some((m) => m.source === 'source');
+
+  const artifacts = (context.artifacts ?? []).filter((a) => mappedArtifactRefs.has(a.type));
+  const sources = mapsSources ? context.sources ?? [] : [];
+
+  return {
+    handoffs: strategy === 'handoff_only' ? context.handoffs : [],
+    artifacts,
+    sources,
+    userMessage: context.userMessage,
+  };
+}
 
 export function getStrategyDescription(strategy: ContextStrategy): string {
   switch (strategy) {

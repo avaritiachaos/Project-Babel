@@ -21,3 +21,4 @@ export const RoleConfigSchema = z.object({
 });
 
 export type RoleConfig = z.infer<typeof RoleConfigSchema>;
+export type ContextStrategy = z.infer<typeof ContextStrategyEnum>;

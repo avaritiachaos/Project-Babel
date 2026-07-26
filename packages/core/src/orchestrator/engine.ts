@@ -24,10 +24,16 @@ import {
 } from '../ports';
 import { PackRegistry } from '../registry/pack-registry';
 import { ContextAssembler } from '../context/assembler';
+import { CandidateContext } from '../context/strategies';
+import { Summarizer } from '../context/summarizer';
+import { estimateTokens } from '../context/tokens';
 import { Dispatcher } from './dispatcher';
 import { RunMachine } from './run-machine';
 import { StepMachine } from './step-machine';
 import { RewindManager } from './rewind';
+
+/** HandoffSummary compression target (whitepaper §5.5 default). */
+const HANDOFF_MAX_TOKENS = 1024;
 
 export interface RunEngineConfig {
   /** Model ID handed to the LLM adapter. */
@@ -74,6 +80,7 @@ export class RunEngine {
   private dispatcher: Dispatcher;
   private assembler: ContextAssembler;
   private rewindManager: RewindManager;
+  private summarizer: Summarizer;
 
   constructor(private deps: RunEngineDeps) {
     this.runMachine = new RunMachine(deps.logger);
@@ -81,6 +88,10 @@ export class RunEngine {
     this.dispatcher = new Dispatcher(deps.llm, deps.logger);
     this.assembler = new ContextAssembler(deps.logger);
     this.rewindManager = new RewindManager(this.runMachine, this.stepMachine, deps.logger);
+    this.summarizer = new Summarizer(deps.logger, {
+      llm: deps.llm,
+      model: deps.config.model,
+    });
   }
 
   // ========== Lifecycle ==========
@@ -164,7 +175,7 @@ export class RunEngine {
     await this.log(run.id, stepRow.id, stepRow.roleId, 'user_approve', { feedback }, null);
 
     await this.persistArtifactVersion(run, stepDef, stepRow);
-    await this.followEdge(run, workflow, stepDef, 'approved');
+    await this.followEdge(run, workflow, stepDef, 'approved', stepRow);
     await this.advance(runId);
     return this.getRun(runId);
   }
@@ -197,7 +208,7 @@ export class RunEngine {
     await this.log(run.id, stepRow.id, stepRow.roleId, 'user_input', content, null);
 
     await this.persistArtifactVersion(run, stepDef, stepRow);
-    await this.followEdge(run, workflow, stepDef, 'submitted');
+    await this.followEdge(run, workflow, stepDef, 'submitted', stepRow);
     await this.advance(runId);
     return this.getRun(runId);
   }
@@ -314,7 +325,7 @@ export class RunEngine {
       await this.persistStep(stepRow);
       await this.log(run.id, stepRow.id, role.id, 'dispatch', { stepDefId: stepDef.id, attempt: stepRow.attempt }, null);
 
-      const contextPack = await this.assembleContext(run, workflow, stepDef, role, stepRow);
+      const contextPack = await this.assembleContext(run, pack, stepDef, role, stepRow);
       stepRow.contextPackId = contextPack.id;
 
       await this.stepMachine.executeStep(stepRow);
@@ -368,7 +379,7 @@ export class RunEngine {
 
       // Auto step accepted: persist artifact, follow the default forward edge.
       await this.persistArtifactVersion(run, stepDef, stepRow);
-      await this.followEdge(run, workflow, stepDef, undefined);
+      await this.followEdge(run, workflow, stepDef, undefined, stepRow);
     }
 
     throw new Error(`advance() exceeded ${maxIterations} iterations — possible workflow loop`);
@@ -416,12 +427,15 @@ export class RunEngine {
   /**
    * Follow the edge matching the condition (undefined = the default
    * unconditioned edge of an auto step). A null target completes the run.
+   * Forward transitions generate a HandoffSummary from the source step to
+   * the target step (whitepaper: stateless handoff on every role switch).
    */
   private async followEdge(
     run: Run,
     workflow: Workflow,
     stepDef: WorkflowStep,
-    condition: string | undefined
+    condition: string | undefined,
+    sourceStepRow?: RunStep
   ): Promise<void> {
     const edge =
       (condition !== undefined
@@ -442,6 +456,10 @@ export class RunEngine {
       return;
     }
 
+    if (edge.edgeType === 'forward' && sourceStepRow?.output && this.deps.handoffRepo) {
+      await this.generateHandoff(run, sourceStepRow, edge.targetStepId);
+    }
+
     run.cursorStepId = edge.targetStepId;
     await this.deps.runRepo.updateStatus(run.id, run.status, edge.targetStepId);
     await this.log(run.id, null, null, 'step_transition', {
@@ -452,74 +470,124 @@ export class RunEngine {
     }, null);
   }
 
+  /** Compress the source step's output into a HandoffSummary for the target step. */
+  private async generateHandoff(
+    run: Run,
+    sourceStepRow: RunStep,
+    targetStepDefId: string
+  ): Promise<void> {
+    if (!this.deps.handoffRepo || !sourceStepRow.output) return;
+
+    const steps = await this.deps.runRepo.getSteps(run.id);
+    const targetRow = steps.find((s) => s.stepDefId === targetStepDefId);
+    if (!targetRow) return;
+
+    const output = sourceStepRow.output;
+    const rawContent =
+      typeof output.content === 'string' ? output.content : JSON.stringify(output);
+
+    try {
+      const narrative = await this.summarizer.summarize(rawContent, HANDOFF_MAX_TOKENS);
+      const handoff = {
+        id: uuidv4(),
+        runId: run.id,
+        fromStepId: sourceStepRow.id,
+        fromRoleId: sourceStepRow.roleId,
+        toStepId: targetRow.id,
+        toRoleId: targetRow.roleId,
+        narrative,
+        keyFindings: [],
+        constraints: [],
+        artifactRefs: [],
+        tokenCount: estimateTokens(narrative),
+        createdAt: new Date(),
+      };
+      await this.deps.handoffRepo.create(handoff);
+      await this.log(run.id, sourceStepRow.id, sourceStepRow.roleId, 'handoff', {
+        toStepId: targetRow.id,
+        toRoleId: targetRow.roleId,
+        tokenCount: handoff.tokenCount,
+      }, null);
+    } catch (err) {
+      // A failed handoff must not fail the run — the next step still has
+      // its mapped artifacts.
+      this.deps.logger.warn('Handoff generation failed', {
+        runId: run.id,
+        fromStepId: sourceStepRow.id,
+        error: (err as Error).message,
+      });
+    }
+  }
+
   private async assembleContext(
     run: Run,
-    workflow: Workflow,
+    pack: PackManifest,
     stepDef: WorkflowStep,
     role: RoleConfig,
     stepRow: RunStep
   ): Promise<ContextPack> {
-    const artifactsCtx: Array<{ type: string; content: string }> = [];
-    const sourcesCtx: Array<{ content: string; metadata: Record<string, unknown> }> = [];
-    const handoffsCtx: Array<{ narrative: string; keyFindings: string[] }> = [];
-    let userMessage: string | undefined;
+    const strategy = role.contextStrategy;
+    const candidate: CandidateContext = {
+      artifacts: [],
+      sources: [],
+      handoffs: [],
+      userMessage: undefined,
+    };
 
-    for (const mapping of stepDef.inputMappings) {
-      switch (mapping.source) {
-        case 'user_input': {
-          userMessage = run.userRequest;
-          break;
-        }
-        case 'artifact': {
-          const content = await this.latestArtifactContent(run.projectId, mapping.ref);
-          if (content !== null) {
-            artifactsCtx.push({ type: mapping.ref, content });
-          } else if (!mapping.optional) {
-            this.deps.logger.warn('Required artifact missing from context', {
-              stepId: stepDef.id,
-              artifactType: mapping.ref,
-            });
-          }
-          break;
-        }
-        case 'source': {
-          if (this.deps.sourceRepo) {
-            const chunks = await this.deps.sourceRepo.listChunksByProject(run.projectId);
-            for (const chunk of chunks) {
-              sourcesCtx.push({ content: chunk.content, metadata: chunk.metadata });
-            }
-          }
-          break;
-        }
-        case 'handoff': {
-          if (this.deps.handoffRepo) {
-            const handoffs = await this.deps.handoffRepo.findByToStep(stepRow.id);
-            for (const handoff of handoffs) {
-              handoffsCtx.push({ narrative: handoff.narrative, keyFindings: handoff.keyFindings });
-            }
-          }
-          break;
-        }
+    // Artifacts: 'shared' sees every artifact type the pack defines;
+    // other strategies only gather what the step explicitly maps.
+    const artifactTypes =
+      strategy === 'shared'
+        ? pack.artifactTypes.map((typeDef) => ({ ref: typeDef.id, optional: true }))
+        : stepDef.inputMappings
+            .filter((m) => m.source === 'artifact')
+            .map((m) => ({ ref: m.ref, optional: m.optional }));
+
+    for (const { ref, optional } of artifactTypes) {
+      const content = await this.latestArtifactContent(run.projectId, ref);
+      if (content !== null) {
+        candidate.artifacts!.push({ type: ref, content });
+      } else if (!optional) {
+        this.deps.logger.warn('Required artifact missing from context', {
+          stepId: stepDef.id,
+          artifactType: ref,
+        });
       }
     }
 
-    // Rejection feedback must reach the retry
-    const feedback = stepRow.input?.user_feedback;
-    if (typeof feedback === 'string' && feedback.length > 0) {
-      userMessage = `${userMessage ?? run.userRequest}\n\n## Reviewer feedback on the previous attempt\n${feedback}`;
-    }
-    if (userMessage === undefined) {
-      userMessage = run.userRequest;
+    // Sources: only when the step maps them (they can be huge)
+    if (stepDef.inputMappings.some((m) => m.source === 'source') && this.deps.sourceRepo) {
+      const chunks = await this.deps.sourceRepo.listChunksByProject(run.projectId);
+      for (const chunk of chunks) {
+        candidate.sources!.push({ content: chunk.content, metadata: chunk.metadata });
+      }
     }
 
+    // Handoffs: gathered for shared/handoff_only; 'isolated' never sees them
+    // (applyContextStrategy drops them again as a second line of defense).
+    if (strategy !== 'isolated' && this.deps.handoffRepo) {
+      const handoffs = await this.deps.handoffRepo.findByToStep(stepRow.id);
+      for (const handoff of handoffs) {
+        candidate.handoffs!.push({
+          narrative: handoff.narrative,
+          keyFindings: handoff.keyFindings,
+        });
+      }
+    }
+
+    // User request reaches every step; rejection feedback must reach the retry
+    let userMessage = run.userRequest;
+    const feedback = stepRow.input?.user_feedback;
+    if (typeof feedback === 'string' && feedback.length > 0) {
+      userMessage = `${userMessage}\n\n## Reviewer feedback on the previous attempt\n${feedback}`;
+    }
+    candidate.userMessage = userMessage;
+
     const budget = role.tokenBudget ?? this.deps.config.tokenBudget ?? DEFAULT_TOKEN_BUDGET;
-    const contextPack = await this.assembler.assemble(
-      stepDef,
-      role,
-      { artifacts: artifactsCtx, sources: sourcesCtx, handoffs: handoffsCtx, userMessage },
-      budget,
-      { runId: run.id, stepId: stepRow.id }
-    );
+    const contextPack = await this.assembler.assemble(stepDef, role, candidate, budget, {
+      runId: run.id,
+      stepId: stepRow.id,
+    });
 
     await this.deps.snapshotStore.save({
       id: contextPack.id,

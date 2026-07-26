@@ -95,6 +95,12 @@ describe('RunEngine end-to-end (M1a acceptance)', () => {
     // Context snapshots saved for each LLM dispatch
     const snapshots = await ctx.repos.snapshots.listByRun(run.id);
     expect(snapshots.length).toBeGreaterThanOrEqual(5);
+
+    // Handoffs generated on forward transitions, and later steps see them
+    const handoffs = await ctx.repos.handoffs.listByRun(run.id);
+    expect(handoffs.length).toBeGreaterThanOrEqual(4);
+    const laterSnapshot = snapshots[snapshots.length - 1];
+    expect(laterSnapshot.assembledJson).toContain('"type":"handoff"');
   });
 
   it('reject at a gate loops through rework and carries feedback to the retry', async () => {
