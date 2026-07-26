@@ -1,16 +1,27 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { trpc, Run } from '../lib/trpc';
 
-export function useRuns(projectId: string) {
-  const [runs, setRuns] = useState([]);
+export function useRuns(projectId: string | undefined) {
+  const [runs, setRuns] = useState<Run[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const refetch = useCallback(async () => {
     if (!projectId) return;
-    
-    // TODO: Fetch runs from API
-    setLoading(false);
+    setLoading(true);
+    try {
+      setRuns(await trpc.run.listByProject.query({ projectId }));
+      setError(null);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
   }, [projectId]);
 
-  return { runs, loading, error };
+  useEffect(() => {
+    void refetch();
+  }, [refetch]);
+
+  return { runs, loading, error, refetch };
 }
